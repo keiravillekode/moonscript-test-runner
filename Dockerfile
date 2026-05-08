@@ -1,15 +1,14 @@
-FROM ubuntu:24.04 AS builder
+# To refresh, copy the Digest from
+# `docker buildx imagetools inspect cgr.dev/chainguard/wolfi-base:latest`
+ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:3258be472764337fd13095bcbb3182da170243b5819fd67ad4c0754590588b31
+
+FROM ${WOLFI_BASE} AS builder
 
 ENV LUA_VER="5.4.8"
 ENV LUA_CHECKSUM="4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae"
 ENV LUAROCKS_VER="3.12.0"
-ENV LUAROCKS_GPG_KEY="3FD8F43C2BB3C478"
 
-RUN apt-get update && \
-    apt-get install -y curl gcc make unzip gnupg git && \
-    rm -rf /var/lib/apt/lists/* && \
-    apt-get purge --auto-remove && \
-    apt-get clean
+RUN apk add --no-cache build-base ca-certificates curl unzip git
 
 RUN curl -R -O -L http://www.lua.org/ftp/lua-${LUA_VER}.tar.gz && \
     [ "$(sha256sum lua-${LUA_VER}.tar.gz | cut -d' ' -f1)" = "${LUA_CHECKSUM}" ] && \
@@ -17,35 +16,29 @@ RUN curl -R -O -L http://www.lua.org/ftp/lua-${LUA_VER}.tar.gz && \
     cd lua-${LUA_VER} && \
     make all install && \
     cd .. && \
-    rm lua-${LUA_VER}.tar.gz && \
-    rm -rf lua-${LUA_VER}
+    rm -rf lua-${LUA_VER} lua-${LUA_VER}.tar.gz
 
 RUN curl -R -O -L https://luarocks.org/releases/luarocks-${LUAROCKS_VER}.tar.gz && \
-    curl -R -O -L https://luarocks.org/releases/luarocks-${LUAROCKS_VER}.tar.gz.asc && \
-    gpg --keyserver keyserver.ubuntu.com --recv-keys ${LUAROCKS_GPG_KEY} && \
-    gpg --verify luarocks-${LUAROCKS_VER}.tar.gz.asc luarocks-${LUAROCKS_VER}.tar.gz && \
     tar -zxpf luarocks-${LUAROCKS_VER}.tar.gz && \
     cd luarocks-${LUAROCKS_VER} && \
     ./configure && make && make install && \
     cd .. && \
-    rm luarocks-${LUAROCKS_VER}.tar.gz.asc && \
-    rm luarocks-${LUAROCKS_VER}.tar.gz && \
-    rm -rf luarocks-${LUAROCKS_VER}
+    rm -rf luarocks-${LUAROCKS_VER} luarocks-${LUAROCKS_VER}.tar.gz
 
-RUN luarocks install busted
-RUN luarocks install alt-getopt
-RUN luarocks install moonscript
-RUN luarocks install date
-RUN luarocks install lua-tz
-RUN luarocks install luatz
+RUN luarocks install busted && \
+    luarocks install alt-getopt && \
+    luarocks install moonscript && \
+    luarocks install date && \
+    luarocks install lua-tz && \
+    luarocks install luatz
 
-FROM ubuntu:24.04
 
-RUN apt-get update && \
-    apt-get install -y jq tzdata && \
-    rm -rf /var/lib/apt/lists/* && \
-    apt-get purge --auto-remove && \
-    apt-get clean
+FROM ${WOLFI_BASE}
+
+# bash for the moon shebang's /usr/bin/env, coreutils for realpath used in
+# run.moon, jq for verbose JSON output, perl to unskip pending tests, tzdata
+# for luatz/lua-tz.
+RUN apk add --no-cache bash coreutils jq perl tzdata
 
 COPY --from=builder /usr/local /usr/local
 
